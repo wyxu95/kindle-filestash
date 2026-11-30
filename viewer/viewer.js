@@ -1,48 +1,116 @@
 import { onDestroy } from "../../lib/skeleton/index.js";
+
+function node(tag, text) {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
 export default async function(render, {getFilename, getDownloadUrl}) {
-  const pane = document.createElement("section");
-  pane.style.cssText = "width:100%;height:100%;overflow:auto;background:#eee;padding:12px;box-sizing:border-box";
-  const status = document.createElement("p"); status.textContent = "正在浏览器中解码笔记…";
-  pane.append(status); render(pane);
-  const worker = new Worker(new URL("./worker.js", import.meta.url));
-  const abort = new AbortController(), urls = [];
-  onDestroy(() => {abort.abort();worker.terminate();for(const u of urls) URL.revokeObjectURL(u)});
+  const filename = getFilename();
   const fileURL = new URL(getDownloadUrl(false), document.baseURI);
-  const book = getFilename().replace(/\.nbk$/i,"");
-  function fileApi(op, path) {
-    const u=new URL(fileURL);u.pathname=u.pathname.replace(/\/cat$/, "/"+op);
-    u.searchParams.set("path",path);u.searchParams.delete("name");return u;
+  const source = fileURL.searchParams.get("path") || "";
+  const title = filename.replace(/\.nbk$/i, "");
+  const native = /^\/edata\/\.notebooks\/([^/]+)\/nbk$/.exec(source);
+  const audioDir = native ? "/edata/documents/Recordings/" + native[1] :
+    source.startsWith("/笔记本/") ? "/录音/" + title : null;
+  function api(op, path) {
+    const url = new URL(fileURL);
+    url.pathname = url.pathname.replace(/\/cat$/, "/" + op);
+    url.searchParams.set("path", path);
+    url.searchParams.delete("name");
+    return url;
   }
-  const opts={signal:abort.signal,headers:{"X-Requested-With":"XmlHttpRequest"}};
-  worker.onerror = e => {status.textContent="解码器加载失败："+e.message;worker.terminate()};
-  worker.onmessage = async ({data}) => {
+  function download(label, url, name) {
+    const a = node("a", label);
+    a.href = url;
+    a.download = name;
+    return a;
+  }
+
+  const layout = node("section");
+  layout.className = "kindle-reader";
+  const style = node("style");
+  style.textContent = `
+    .kindle-reader{width:100%;height:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,300px);overflow:hidden}
+    .kindle-reader main,.kindle-reader aside{overflow:auto;padding:16px;min-height:0;box-sizing:border-box}
+    .kindle-reader main{background:#eee;color:#262626}
+    .kindle-reader article{max-width:820px;margin:0 auto 22px}
+    .kindle-reader h3{font-size:1rem;margin:12px 0 8px}
+    .kindle-reader .sheet{display:grid;background:white;border:1px solid #bbb}
+    .kindle-reader .sheet img{grid-area:1/1;width:100%;height:auto}
+    .kindle-reader aside{border-inline-start:1px solid #aaa6}
+    .kindle-reader aside a{display:block;margin:.45em 0;overflow-wrap:anywhere;text-decoration:underline}
+    .kindle-reader aside h2{font-size:1.1rem;margin:1.2em 0 .6em}
+    @media(max-width:650px){.kindle-reader{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+      .kindle-reader aside{grid-row:1;max-height:30vh;padding:8px 16px;border-bottom:1px solid #aaa6}
+      .kindle-reader aside h2{margin:.4em 0}.kindle-reader main{grid-row:2}}
+  `;
+  const main = node("main"), aside = node("aside"), groups = node("div");
+  const status = node("p", "正在浏览器中解码笔记…");
+  main.append(status);
+  aside.setAttribute("aria-label", "笔记文件和录音");
+  aside.append(download("下载原始笔记 (.nbk)", fileURL, native ? native[1]+".nbk" : filename),
+    node("h2", "本笔记录音"), groups);
+  layout.append(style, main, aside);
+  render(layout);
+
+  const abort = new AbortController(), urls = [];
+  const opts = {signal:abort.signal,headers:{"X-Requested-With":"XmlHttpRequest"}};
+  async function list(dir) {
+    const r = await fetch(api("ls", dir + "/"), opts);
+    if (r.status === 404) return [];
+    if (!r.ok) throw Error("无法读取录音列表 ("+r.status+")");
+    const j = await r.json();
+    return j.results || j.result || [];
+  }
+  const recordings = (async () => {
+    if (!audioDir) return [];
+    const roots = await list(audioDir);
+    const out = [];
+    for (const item of roots) {
+      if (item.type === "directory") {
+        const dir = audioDir+"/"+item.name;
+        for (const f of await list(dir)) if (/\.wav$/i.test(f.name))
+          out.push({page:item.name, name:f.name, path:dir+"/"+f.name});
+      } else if (/\.wav$/i.test(item.name)) out.push({page:"未关联页",name:item.name,path:audioDir+"/"+item.name});
+    }
+    return out;
+  })();
+  let pages = [];
+  function showRecordings(clips) {
+    groups.replaceChildren();
+    if (!clips.length) {groups.append(node("p","暂无录音"));return}
+    const numbers = new Map(pages.map((p,i)=>[p.id,i+1]));
+    const groupNames=[...new Set(clips.map(c=>c.page))];
+    groupNames.sort((a,b)=>(numbers.get(a)??Infinity)-(numbers.get(b)??Infinity)||a.localeCompare(b));
+    for (const key of groupNames) {
+      groups.append(node("h3",numbers.has(key)?"第 "+numbers.get(key)+" 页":key==="未关联页"?key:"页号待核对 · "+key));
+      for (const clip of clips.filter(c=>c.page===key)) groups.append(download(clip.name,api("cat",clip.path),clip.name));
+    }
+  }
+  const refresh = () => recordings.then(showRecordings).catch(e=>{if(!abort.signal.aborted)groups.textContent=e.message});
+  refresh();
+  const worker = new Worker(new URL("./worker.js",import.meta.url));
+  onDestroy(()=>{abort.abort();worker.terminate();for(const u of urls)URL.revokeObjectURL(u)});
+  worker.onerror=e=>{status.textContent="解码器加载失败："+e.message;worker.terminate()};
+  worker.onmessage=({data})=>{
     worker.terminate();
     if(data.error){status.textContent="无法预览："+data.error;return}
-    status.textContent=book+" · "+data.pages.length+" 页";
-    for(const [idx,page] of data.pages.entries()){
-      const article=document.createElement("article");article.style.cssText="max-width:820px;margin:0 auto 22px";
-      const heading=document.createElement("h3");heading.textContent="第 "+(idx+1)+" 页";
-      const sheet=document.createElement("div");sheet.style.cssText="display:grid;background:white;border:1px solid #bbb";
+    pages=data.pages;
+    status.textContent=(native?"笔记本":title)+" · "+pages.length+" 页";
+    for(const [i,page] of pages.entries()){
+      const article=node("article"), sheet=node("div");sheet.className="sheet";
       for(const svg of page.layers){
-        const img=document.createElement("img");img.alt="";img.style.cssText="grid-area:1/1;width:100%;height:auto";
+        const img=node("img");img.alt="";
         const u=URL.createObjectURL(new Blob([svg],{type:"image/svg+xml"}));urls.push(u);img.src=u;sheet.append(img);
       }
-      const recordings=document.createElement("div");
-      article.append(heading,sheet,recordings);pane.append(article);
-      const dir="/录音/"+book+"/"+page.id+"/";
-      fetch(fileApi("ls",dir),opts).then(async r=>{
-        if(!r.ok)return;
-        const list=await r.json();
-        for(const item of list.results || list.result || []){
-          if(!item.name?.endsWith(".wav"))continue;
-          const a=document.createElement("a");a.href=fileApi("cat",dir+item.name);a.download=item.name;
-          a.textContent="下载录音 · "+item.name;a.style.display="block";recordings.append(a);
-        }
-      }).catch(()=>{});
+      article.append(node("h3","第 "+(i+1)+" 页"),sheet);main.append(article);
     }
+    refresh();
   };
   try {
     const r=await fetch(fileURL,opts);if(!r.ok)throw Error("无法读取笔记 ("+r.status+")");
     const b=await r.arrayBuffer();worker.postMessage(b,[b]);
-  } catch(e){worker.terminate();if(e.name!=="AbortError")status.textContent=e.message}
+  }catch(e){worker.terminate();if(e.name!=="AbortError")status.textContent=e.message}
 }

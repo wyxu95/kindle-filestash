@@ -12,7 +12,7 @@ fetch https://github.com/mickael-kerjean/filestash filestash f8b026614643161be86
 fetch https://github.com/technolaaji/scribe-library scribe-library 7a87ae5b8be8b876ebdfd36a4c0a21b9439f7115
 cd filestash
 mkdir -p server/plugin/plg_backend_kindle
-cp "$repo/backend/backend.go" server/plugin/plg_backend_kindle/
+cp "$repo"/backend/*.go server/plugin/plg_backend_kindle/
 cat > server/plugin/index.go <<'GO'
 package plugin
 import (

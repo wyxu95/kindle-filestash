@@ -22,7 +22,6 @@ const recordings = "/mnt/base-us/documents/Recordings"
 
 type Book struct {
 	ID, Name string
-	Pages    []string
 }
 type backend struct{}
 
@@ -77,7 +76,7 @@ func catalog() (map[string]entry, error) {
 	if e = json.Unmarshal(raw, &books); e != nil {
 		return nil, e
 	}
-	m := map[string]entry{"/": {name: "/"}, "/录音": {name: "录音"}}
+	m := map[string]entry{"/": {name: "/"}, "/笔记本": {name: "笔记本"}, "/录音": {name: "录音"}}
 	add := func(virtual, root, rel string, info fs.FileInfo) {
 		m[virtual] = entry{path.Base(virtual), root, rel, info.Size(), info.ModTime()}
 		for parent := path.Dir(virtual); parent != "/"; parent = path.Dir(parent) {
@@ -93,11 +92,11 @@ func catalog() (map[string]entry, error) {
 		if !fs.ValidPath(b.Name) || strings.Contains(b.Name, "/") {
 			continue
 		}
-		if _, collision := m["/"+b.Name+".nbk"]; collision {
+		if _, collision := m["/笔记本/"+b.Name+".nbk"]; collision {
 			b.Name += " (" + b.ID + ")"
 		}
 		if info, e := os.Lstat(notebooks + "/" + rel); e == nil && info.Mode().IsRegular() {
-			add("/"+b.Name+".nbk", notebooks, rel, info)
+			add("/笔记本/"+b.Name+".nbk", notebooks, rel, info)
 		}
 		dir := recordings + "/" + b.ID
 		folders, _ := os.ReadDir(dir)
@@ -123,6 +122,33 @@ func catalog() (map[string]entry, error) {
 	return m, nil
 }
 func (backend) Ls(p string) ([]os.FileInfo, error) {
+	p = path.Clean("/" + p)
+	if !shortcut(p) {
+		rel := rawRel(p)
+		dir, err := openPhysical(rel)
+		if err != nil {
+			return nil, err
+		}
+		defer dir.Close()
+		files, err := dir.Readdir(-1)
+		if err != nil {
+			return nil, err
+		}
+		out := []os.FileInfo{}
+		if rel == "." {
+			out = append(out, entry{name: "笔记本"}, entry{name: "录音"})
+		}
+		for _, v := range files {
+			if !physicalAllowed(path.Join(rel, v.Name())) || v.Mode()&os.ModeSymlink != 0 || (!v.IsDir() && !v.Mode().IsRegular()) {
+				continue
+			}
+			if rel == "." && shortcut("/"+v.Name()) {
+				continue
+			}
+			out = append(out, v)
+		}
+		return out, nil
+	}
 	m, e := catalog()
 	if e != nil {
 		return nil, e
@@ -141,6 +167,15 @@ func (backend) Ls(p string) ([]os.FileInfo, error) {
 	return out, nil
 }
 func (backend) Stat(p string) (os.FileInfo, error) {
+	p = path.Clean("/" + p)
+	if !shortcut(p) {
+		f, e := openPhysical(rawRel(p))
+		if e != nil {
+			return nil, e
+		}
+		defer f.Close()
+		return f.Stat()
+	}
 	m, e := catalog()
 	if e != nil {
 		return nil, e
@@ -152,20 +187,27 @@ func (backend) Stat(p string) (os.FileInfo, error) {
 	return v, nil
 }
 func (b backend) Cat(p string) (io.ReadCloser, error) {
-	v, e := b.Stat(p)
-	if e != nil {
-		return nil, e
+	p = path.Clean("/" + p)
+	rel := rawRel(p)
+	if shortcut(p) {
+		v, e := b.Stat(p)
+		if e != nil {
+			return nil, e
+		}
+		f := v.(entry)
+		if f.IsDir() {
+			return nil, ErrNotFound
+		}
+		switch f.root {
+		case recordings:
+			rel = path.Join("edata/documents/Recordings", f.rel)
+		case "/mnt/base-us/.notebooks":
+			rel = path.Join("edata/.notebooks", f.rel)
+		default:
+			return nil, ErrNotFound
+		}
 	}
-	f := v.(entry)
-	if f.IsDir() {
-		return nil, ErrNotFound
-	}
-	root, e := os.OpenRoot(f.root)
-	if e != nil {
-		return nil, e
-	}
-	defer root.Close()
-	r, e := root.Open(f.rel)
+	r, e := openPhysical(rel)
 	if e != nil {
 		return nil, e
 	}
@@ -174,17 +216,17 @@ func (b backend) Cat(p string) (io.ReadCloser, error) {
 		r.Close()
 		return nil, ErrNotFound
 	}
-	if strings.HasSuffix(f.rel, "/nbk") {
+	if strings.HasPrefix(rel, "edata/.notebooks/") && path.Base(rel) == "nbk" {
 		defer r.Close()
 		stable := func() bool {
-			ji, err := root.Stat(f.rel + "-journal")
+			ji, err := os.Lstat(path.Join(userstore, rel+"-journal"))
 			if err != nil && !os.IsNotExist(err) {
 				return false
 			}
 			if err == nil && ji.Size() > 0 {
 				return false
 			}
-			cur, err := root.Stat(f.rel)
+			cur, err := os.Lstat(path.Join(userstore, rel))
 			return err == nil && os.SameFile(info, cur) && cur.ModTime() == info.ModTime() && cur.Size() == info.Size()
 		}
 		if info.Size() > 128<<20 || !stable() {
