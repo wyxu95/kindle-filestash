@@ -1,6 +1,6 @@
 """Package the viewer, Pyodide and KFX decoder as a single offline Filestash plugin."""
 import concurrent.futures, hashlib, io, json, pathlib, sys, urllib.request, zipfile
-from subprocess import check_call
+import base64, tarfile
 here=pathlib.Path(__file__).resolve().parent
 source=pathlib.Path(sys.argv[1]); output=pathlib.Path(sys.argv[2])
 base='https://cdn.jsdelivr.net/pyodide/v0.27.7/full/'
@@ -28,6 +28,12 @@ with zipfile.ZipFile(decoder,'w',zipfile.ZIP_DEFLATED) as z:
             if n.startswith('pypdf/') or 'LICENSE' in n:z.writestr(n,whl.read(n))
 with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
     for p in (here/'viewer').iterdir():z.write(p,p.name)
+    pdf_lib=get('https://registry.npmjs.org/pdf-lib/-/pdf-lib-1.17.1.tgz')
+    if base64.b64encode(hashlib.sha512(pdf_lib).digest()).decode() != 'V/mpyJAoTsN4cnP31vc0wfNA1+p20evqqnap0KLoRUN0Yk/p3wN52DOEsL4oBFcLdb76hlpKPtzJIgo67j/XLw==':
+        raise ValueError('pdf-lib integrity check failed')
+    with tarfile.open(fileobj=io.BytesIO(pdf_lib), mode='r:gz') as tar:
+        for src,dst in [('dist/pdf-lib.esm.min.js','pdf-lib.js'),('LICENSE.md','LICENSE-pdf-lib.md')]:
+            z.writestr(dst,tar.extractfile('package/'+src).read())
     z.writestr('decoder.zip',decoder.getvalue());z.writestr('runtime/pyodide-lock.json',lock)
     with concurrent.futures.ThreadPoolExecutor(6) as pool:
         for name,data in pool.map(retrieve,files.items()):z.writestr('runtime/'+name,data)

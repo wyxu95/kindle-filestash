@@ -50,8 +50,11 @@ export default async function(render, {getFilename, getDownloadUrl}) {
   const status = node("p", "正在浏览器中解码笔记…");
   main.append(status);
   aside.setAttribute("aria-label", "笔记文件和录音");
+  const pdfButton = node("button", "下载 PDF");
+  pdfButton.type = "button"; pdfButton.disabled = true;
+  const pdfStatus = node("small"); pdfStatus.setAttribute("role","status");
   aside.append(download("下载原始笔记 (.nbk)", fileURL, native ? native[1]+".nbk" : filename),
-    node("h2", "本笔记录音"), groups);
+    pdfButton, pdfStatus, node("h2", "本笔记录音"), groups);
   layout.append(style, main, aside);
   render(layout);
 
@@ -78,6 +81,20 @@ export default async function(render, {getFilename, getDownloadUrl}) {
     return out;
   })();
   let pages = [];
+  pdfButton.onclick = async () => {
+    pdfButton.disabled = true; pdfStatus.textContent = " 正在准备…";
+    try {
+      const {notebookPdf} = await import("./pdf.js");
+      const blob = await notebookPdf(pages, title, abort.signal, (n,total)=>{pdfStatus.textContent=" 正在导出 "+n+"/"+total+" 页"});
+      if (abort.signal.aborted) return;
+      const url = URL.createObjectURL(blob);
+      const link = download("",url,(native?native[1]:title)+".pdf");
+      aside.append(link); link.click(); link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+      pdfStatus.textContent = "";
+    } catch(e) { if(!abort.signal.aborted) pdfStatus.textContent=" 导出失败："+e.message; }
+    finally { if(!abort.signal.aborted) pdfButton.disabled=false; }
+  };
   function showRecordings(clips) {
     groups.replaceChildren();
     if (!clips.length) {groups.append(node("p","暂无录音"));return}
@@ -98,6 +115,7 @@ export default async function(render, {getFilename, getDownloadUrl}) {
     worker.terminate();
     if(data.error){status.textContent="无法预览："+data.error;return}
     pages=data.pages;
+    pdfButton.disabled = pages.length === 0;
     status.textContent=(native?"笔记本":title)+" · "+pages.length+" 页";
     for(const [i,page] of pages.entries()){
       const article=node("article"), sheet=node("div");sheet.className="sheet";

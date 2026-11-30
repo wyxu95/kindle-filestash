@@ -136,13 +136,13 @@ func (backend) Ls(p string) ([]os.FileInfo, error) {
 		}
 		out := []os.FileInfo{}
 		if rel == "." {
-			out = append(out, entry{name: "笔记本"}, entry{name: "录音"})
+			out = append(out, entry{name: "电子书"}, entry{name: "笔记本"}, entry{name: "录音"})
 		}
 		for _, v := range files {
 			if !physicalAllowed(path.Join(rel, v.Name())) || v.Mode()&os.ModeSymlink != 0 || (!v.IsDir() && !v.Mode().IsRegular()) {
 				continue
 			}
-			if rel == "." && shortcut("/"+v.Name()) {
+			if rel == "." && (v.Name() == "电子书" || shortcut("/"+v.Name())) {
 				continue
 			}
 			out = append(out, v)

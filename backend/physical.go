@@ -81,6 +81,9 @@ func openPhysical(rel string) (*os.File, error) {
 }
 func rawRel(p string) string {
 	p = strings.TrimPrefix(path.Clean("/"+p), "/")
+	if p == "电子书" || strings.HasPrefix(p, "电子书/") {
+		return "edata/documents" + strings.TrimPrefix(p, "电子书")
+	}
 	if p == "" {
 		return "."
 	}
