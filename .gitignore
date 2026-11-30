@@ -1,0 +1,6 @@
+build/
+*.nbk
+*.wav
+*.pdf
+*.zip
+__pycache__/
