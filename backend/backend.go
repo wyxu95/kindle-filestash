@@ -38,14 +38,12 @@ func (backend) LoginForm() Form {
 	return Form{Elmnts: []FormElement{{Name: "type", Type: "hidden", Value: "kindle"}, {Name: "password", Type: "password", Placeholder: "Password"}}}
 }
 func (backend) Home() (string, error) { return "/", nil }
-func (backend) Meta(string) Metadata {
-	return Metadata{CanCreateFile: NewBool(false), CanCreateDirectory: NewBool(false), CanRename: NewBool(false), CanMove: NewBool(false), CanUpload: NewBool(false), CanDelete: NewBool(false)}
+func (backend) Meta(p string) Metadata {
+	dir := writableDirectory(p)
+	return Metadata{CanCreateFile: NewBool(false), CanCreateDirectory: NewBool(dir && !shortcut(path.Clean("/"+p))), CanRename: NewBool(false), CanMove: NewBool(false), CanUpload: NewBool(dir), CanDelete: NewBool(dir), RefreshOnCreate: NewBool(true)}
 }
-func (backend) Mkdir(string) error           { return ErrPermissionDenied }
-func (backend) Rm(string) error              { return ErrPermissionDenied }
-func (backend) Mv(string, string) error      { return ErrPermissionDenied }
-func (backend) Save(string, io.Reader) error { return ErrPermissionDenied }
-func (backend) Touch(string) error           { return ErrPermissionDenied }
+func (backend) Mv(string, string) error { return ErrPermissionDenied }
+func (backend) Touch(string) error      { return ErrPermissionDenied }
 
 type entry struct {
 	name, root, rel string

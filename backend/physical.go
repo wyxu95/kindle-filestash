@@ -52,7 +52,11 @@ func openPhysical(rel string) (*os.File, error) {
 	if !physicalAllowed(rel) {
 		return nil, ErrPermissionDenied
 	}
-	fd, err := syscall.Open(userstore, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	return openUnder(userstore, rel)
+}
+
+func openUnder(base, rel string) (*os.File, error) {
+	fd, err := syscall.Open(base, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}

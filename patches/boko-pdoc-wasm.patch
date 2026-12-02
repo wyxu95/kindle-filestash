@@ -1,0 +1,71 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 340ee81..8b4cc3f 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -94,7 +94,6 @@ rayon = { version = "1.12.0", optional = true }
+ # WASM: use pure-Rust backend
+ [target.'cfg(target_arch = "wasm32")'.dependencies]
+ flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
+-js-sys = "0.3.107"
+ 
+ [dev-dependencies]
+ tempfile = "3.27.0"
+diff --git a/src/kfx/metadata.rs b/src/kfx/metadata.rs
+index bd56abe..045ce53 100644
+--- a/src/kfx/metadata.rs
++++ b/src/kfx/metadata.rs
+@@ -198,11 +198,11 @@ pub fn metadata_schema() -> Vec<MetadataRule> {
+             category: MetadataCategory::KindleTitle,
+             source: MetadataSource::Dynamic(MetadataField::ContentId),
+         },
+-        // EBOK (not PDOC) so sideloads shelve as Books rather than Documents.
++        // PDOC so modern MTP/Scribe Kindles display the embedded cover and keep sideloads.
+         MetadataRule {
+             key: "cde_content_type",
+             category: MetadataCategory::KindleTitle,
+-            source: MetadataSource::Static("EBOK"),
++            source: MetadataSource::Static("PDOC"),
+         },
+         // Extended metadata for better round-trip fidelity
+         MetadataRule {
+diff --git a/src/util.rs b/src/util.rs
+index 1d5e14f..864066f 100644
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -59,16 +59,22 @@ pub fn time_seed_nanos() -> u64 {
+         .unwrap_or(12345)
+ }
+ 
++#[cfg(target_arch = "wasm32")]
++#[link(wasm_import_module = "env")]
++unsafe extern "C" {
++    fn js_now_ms() -> f64;
++}
++
+ #[cfg(target_arch = "wasm32")]
+ pub fn time_seed_nanos() -> u64 {
+-    // js_sys::Date::now() returns milliseconds as f64
+-    (js_sys::Date::now() * 1_000_000.0) as u64
++    // Host-provided Date.now() in milliseconds.
++    (unsafe { js_now_ms() } * 1_000_000.0) as u64
+ }
+ 
+ /// Get current time as seconds since Unix epoch.
+ ///
+ /// On native platforms, uses `SystemTime::now()`.
+-/// On WASM, uses `js_sys::Date::now()`.
++/// On WASM, uses host-provided `js_now_ms()`.
+ #[cfg(not(target_arch = "wasm32"))]
+ pub fn time_now_secs() -> u32 {
+     use std::time::{SystemTime, UNIX_EPOCH};
+@@ -80,8 +86,8 @@ pub fn time_now_secs() -> u32 {
+ 
+ #[cfg(target_arch = "wasm32")]
+ pub fn time_now_secs() -> u32 {
+-    // js_sys::Date::now() returns milliseconds as f64
+-    (js_sys::Date::now() / 1000.0) as u32
++    // Host-provided Date.now() in milliseconds.
++    (unsafe { js_now_ms() } / 1000.0) as u32
+ }
+ 
+ /// Decode bytes to a string, handling various encodings.

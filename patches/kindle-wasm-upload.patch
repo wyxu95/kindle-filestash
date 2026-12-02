@@ -1,0 +1,171 @@
+diff --git a/public/assets/pages/filespage/ctrl_upload.js b/public/assets/pages/filespage/ctrl_upload.js
+index 15e1d36..ddb384e 100644
+--- a/public/assets/pages/filespage/ctrl_upload.js
++++ b/public/assets/pages/filespage/ctrl_upload.js
+@@ -17,6 +17,59 @@ const workers$ = new rxjs.BehaviorSubject({ tasks: [], size: null });
+ const ABORT_ERROR = new AjaxError("aborted", null, "ABORTED");
+ const TUS_CHECKSUM = false;
+ 
++let kindleWasmWorker = null;
++let kindleWasmReqId = 0;
++const kindleWasmPending = new Map();
++
++function isKindleBookPath(p) {
++    return /^\/(?:电子书|edata\/documents)\//i.test(p)
++        && !/^\/(?:电子书|edata\/documents)\/recordings(?:\/|$)/i.test(p);
++}
++
++function shouldConvertToKfx(p) {
++    return isKindleBookPath(p)
++        && /\.(?:epub|docx|doc|html|htm|txt|md|markdown|rtf|png|jpe?g|gif)$/i.test(p);
++}
++
++function toKfxPath(p) {
++    return p.replace(/\.[^.\/]+$/, ".kfx");
++}
++
++function convertFileToKfx(origFile) {
++    if (!kindleWasmWorker) {
++        kindleWasmWorker = new Worker(toHref("/assets/kindle/kindle_worker.js"));
++        kindleWasmWorker.onmessage = ({ data }) => {
++            const p = kindleWasmPending.get(data.id);
++            if (!p) return;
++            kindleWasmPending.delete(data.id);
++            if (data.error) p.reject(new Error(data.error));
++            else p.resolve(data.bytes);
++        };
++        kindleWasmWorker.onerror = (err) => {
++            const msg = new Error((err && err.message) || "WASM 转换线程异常");
++            for (const p of kindleWasmPending.values()) p.reject(msg);
++            kindleWasmPending.clear();
++            kindleWasmWorker.terminate();
++            kindleWasmWorker = null;
++        };
++    }
++    return origFile.arrayBuffer().then((buf) => new Promise((resolve, reject) => {
++        const id = ++kindleWasmReqId;
++        kindleWasmPending.set(id, { resolve, reject });
++        kindleWasmWorker.postMessage({
++            id,
++            op: "convert_to_kfx",
++            filename: origFile.name,
++            data: buf,
++            wasmUrl: new URL(toHref("/assets/kindle/kindle_wasm.wasm"), document.baseURI).href,
++        }, [buf]);
++    })).then((kfxBuf) => new File(
++        [kfxBuf],
++        origFile.name.replace(/\.[^.\/]+$/, ".kfx"),
++        { type: "application/x-kfx-ebook", lastModified: origFile.lastModified || Date.now() },
++    ));
++}
++
+ export default async function(render) {
+     if (!document.querySelector(`[is="component_upload_queue"]`)) {
+         const $queue = createElement(`<div is="component_upload_queue"></div>`);
+@@ -352,7 +405,13 @@ function workerImplFile({ progress, speed }) {
+          * @override
+          */
+         async run({ file, path, virtual }) {
+-            const _file = await file();
++            let _file;
++            try {
++                _file = await file();
++            } catch (err) {
++                virtual.afterError();
++                throw err;
++            }
+             const executeJob = () => this.prepareJob({ file: _file, path, virtual });
+             this.retry = () => {
+                 virtual.before();
+@@ -612,10 +671,12 @@ async function processFiles(filelist) {
+         let path = currentPath() + currentFile.name;
+         let task = null;
+         switch (type) {
+-        case "file":
++        case "file": {
++            const convert = shouldConvertToKfx(path);
++            if (convert) path = toKfxPath(path);
+             task = {
+                 type: "file",
+-                file: () => new Promise((resolve) => resolve(currentFile)),
++                file: () => convert ? convertFileToKfx(currentFile) : Promise.resolve(currentFile),
+                 path,
+                 date: currentFile.lastModified,
+                 exec: workerImplFile,
+@@ -625,6 +686,7 @@ async function processFiles(filelist) {
+             };
+             size += currentFile.size;
+             break;
++        }
+         case "directory":
+             path += "/";
+             task = {
+@@ -665,15 +727,17 @@ async function processItems(itemList) {
+                         (err) => resolve(-1),
+                     );
+                 });
++                const convert = shouldConvertToKfx(path);
++                const targetPath = convert ? toKfxPath(path) : path;
+                 task = {
+                     type: "file",
+                     file: () => new Promise((resolve, reject) => entry.file(
+-                        (file) => resolve(file),
++                        (file) => convert ? convertFileToKfx(file).then(resolve, reject) : resolve(file),
+                         (error) => reject(error),
+                     )),
+-                    path,
++                    path: targetPath,
+                     exec: workerImplFile,
+-                    virtual: save(path, entrySize),
++                    virtual: save(targetPath, entrySize),
+                     done: false,
+                     ready: () => false,
+                 };
+diff --git a/public/assets/pages/filespage/model_files.js b/public/assets/pages/filespage/model_files.js
+index 3090c24..8d88862 100644
+--- a/public/assets/pages/filespage/model_files.js
++++ b/public/assets/pages/filespage/model_files.js
+@@ -129,6 +129,7 @@ export const ls = (path) => {
+                 rxjs.of(null), rxjs.fromEvent(window, "keydown").pipe( // "r" shorcut
+                     rxjs.filter((e) => e.keyCode === 82 && !isAlreadyFocused()),
+                 ),
++                rxjs.fromEvent(window, "filestash::ls::refresh"),
+                 rxjs.fromEvent(bc, "message"),
+             ).pipe(
+                 rxjs.switchMap(() => lsFromHttp(path)),
+@@ -175,7 +176,7 @@ export const ls = (path) => {
+ };
+ 
+ export const refresh = () => {
+-    window.dispatchEvent(new KeyboardEvent("keydown", { keyCode: 82 }));
++    window.dispatchEvent(new Event("filestash::ls::refresh"));
+     bc.postMessage(null);
+ };
+ 
+diff --git a/public/assets/pages/filespage/model_virtual_layer.js b/public/assets/pages/filespage/model_virtual_layer.js
+index 9074dc4..e39e5a2 100644
+--- a/public/assets/pages/filespage/model_virtual_layer.js
++++ b/public/assets/pages/filespage/model_virtual_layer.js
+@@ -1,7 +1,7 @@
+ import { onDestroy } from "../../lib/skeleton/index.js";
+ import rxjs from "../../lib/rx.js";
+ import fscache from "./cache.js";
+-import { hooks } from "./model_files.js";
++import { hooks, refresh } from "./model_files.js";
+ import { extractPath, isDir, currentPath } from "./helper.js";
+ 
+ /*
+@@ -158,6 +158,13 @@ export function save(path, size) {
+          * @override
+          */
+         async afterSuccess() {
++            if (/\.(?:epub|kfx)$/i.test(filename) && /^\/(?:电子书|edata\/documents)\//.test(basepath) && !/^\/(?:电子书|edata\/documents)\/recordings(?:\/|$)/i.test(basepath)) {
++                statePop(virtualFiles$, basepath, filename);
++                await fscache().remove(basepath);
++                refresh();
++                hooks.mutation.emit({ op: "save", path: basepath });
++                return;
++            }
+             if (basepath === currentPath()) removeLoading(virtualFiles$, basepath, filename);
+             else onDestroy(() => removeLoading(virtualFiles$, basepath, filename));
+             onDestroy(() => statePop(virtualFiles$, basepath, filename));
