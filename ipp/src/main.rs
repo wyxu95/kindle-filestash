@@ -321,10 +321,10 @@ mod tests {
         let y0 = cb[1].as_float().unwrap();
         let x1 = cb[2].as_float().unwrap();
         let y1 = cb[3].as_float().unwrap();
-        assert!((x0 - 79.5).abs() < 2.0, "x0={x0}");
-        assert!((y0 - 99.5).abs() < 2.0, "y0={y0}");
-        assert!((x1 - 515.5).abs() < 2.0, "x1={x1}");
-        assert!((y1 - 740.5).abs() < 2.0, "y1={y1}");
+        assert!(x0.abs() < 0.01, "x0={x0}");
+        assert!(y0.abs() < 0.01, "y0={y0}");
+        assert!((x1 - 436.0).abs() < 2.0, "w={x1}");
+        assert!((y1 - 641.0).abs() < 2.0, "h={y1}");
 
         // 2. Rasterized full-page image PDF (100x100 gray image with 20px white border around dark box)
         let mut rdoc = Document::with_version("1.5");
@@ -390,10 +390,10 @@ mod tests {
         let ry0 = rcb[1].as_float().unwrap();
         let rx1 = rcb[2].as_float().unwrap();
         let ry1 = rcb[3].as_float().unwrap();
-        // 20% of 600 = 120, minus 10pt pad = 110; 80% of 600 = 480, plus 10pt pad = 490
-        assert!((rx0 - 110.0).abs() < 8.0, "rx0={rx0}");
-        assert!((ry0 - 150.0).abs() < 10.0, "ry0={ry0}");
-        assert!((rx1 - 490.0).abs() < 8.0, "rx1={rx1}");
-        assert!((ry1 - 650.0).abs() < 10.0, "ry1={ry1}");
+        // Normalized to [0, 0, W, H]: 60% of 600 + 20pt = 380; 60% of 800 + 20pt = 500
+        assert!(rx0.abs() < 0.01, "rx0={rx0}");
+        assert!(ry0.abs() < 0.01, "ry0={ry0}");
+        assert!((rx1 - 380.0).abs() < 16.0, "rw={rx1}");
+        assert!((ry1 - 500.0).abs() < 20.0, "rh={ry1}");
     }
 }
