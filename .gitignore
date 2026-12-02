@@ -1,6 +1,5 @@
 build/
 wasm/target/
-ipp/target/
 *.nbk
 *.wav
 *.pdf

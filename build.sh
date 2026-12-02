@@ -23,10 +23,6 @@ cp "$repo/wasm/target/wasm32-unknown-unknown/release/kindle_wasm.wasm" "$repo/bu
 # Build kindle-cli fallback converter for non-browser EPUB uploads.
 (cd kindle-cli-src && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o ../kindle-cli .)
 
-# Build pure-Rust IPP Everywhere / AirPrint + mDNS print server (static ARM64 musl).
-(cd "$repo/ipp" && cargo build --target aarch64-unknown-linux-musl --release)
-cp "$repo/ipp/target/aarch64-unknown-linux-musl/release/kindle-ipp" "$repo/build/kindle-ipp"
-
 # Build Filestash server with embedded Rust WASM assets and upload/viewer patches.
 cd filestash
 git restore -- public/assets/pages/filespage/ctrl_upload.js public/assets/pages/filespage/model_files.js public/assets/pages/filespage/model_virtual_layer.js server/pkg/mime/mime.json
