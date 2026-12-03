@@ -436,6 +436,10 @@ func (backend) Rm(p string) error {
 	if e = unix.Unlinkat(fd, name, 0); e != nil {
 		return e
 	}
+	if inside(rel, rec) {
+		pruneEmptyRecordingDirs(path.Dir(rel))
+		return nil
+	}
 	if book(rel) {
 		native := "/mnt/us/documents/" + strings.TrimPrefix(rel, docs+"/")
 		// The Kindle scanner receives the same unlink notification as an MTP deletion.
@@ -446,4 +450,20 @@ func (backend) Rm(p string) error {
 		return catErr
 	}
 	return nil
+}
+
+// pruneEmptyRecordingDirs removes empty page/notebook directories inside
+// edata/documents/Recordings after a recording clip is deleted, stopping before Recordings itself.
+func pruneEmptyRecordingDirs(dirRel string) {
+	for cur := path.Clean(dirRel); cur != rec && strings.HasPrefix(cur, rec+"/"); cur = path.Dir(cur) {
+		parent, err := writeParent(cur, false)
+		if err != nil {
+			return
+		}
+		err = unix.Unlinkat(int(parent.Fd()), path.Base(cur), unix.AT_REMOVEDIR)
+		_ = parent.Close()
+		if err != nil {
+			return
+		}
+	}
 }

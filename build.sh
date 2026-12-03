@@ -62,6 +62,11 @@ stage="$repo/build/viewer-stage"
 rm -rf "$stage" "$repo/build/kindle-notebook.zip"
 mkdir -p "$stage"
 cp "$repo"/viewer/* "$stage/"
+# Content-hash the viewer entrypoint so Filestash's 30-day plugin asset cache busts on upgrades.
+viewer_hash=$(shasum -a 256 "$stage/viewer.js" | awk '{print substr($1, 1, 8)}')
+mv "$stage/viewer.js" "$stage/viewer.$viewer_hash.js"
+sed -i.bak "s/\"viewer\.js\"/\"viewer.$viewer_hash.js\"/" "$stage/manifest.json"
+rm -f "$stage/manifest.json.bak"
 tar -xzf "$pdf_tgz" -C "$stage" --strip-components=2 package/dist/pdf-lib.esm.min.js
 mv "$stage/pdf-lib.esm.min.js" "$stage/pdf-lib.js"
 tar -xzf "$pdf_tgz" -C "$stage" --strip-components=1 package/LICENSE.md

@@ -16,7 +16,7 @@ In **电子书** or `edata/documents` (excluding `Recordings`):
 
 Book uploads pre-check destination collisions, stage and convert outside the catalog lock, publish atomically with `RENAME_NOREPLACE`, trigger `com.lab126.scanner reScanFile`, and confirm the book enters `/var/local/cc.db`. Deleting a book unlinks it through `/mnt/us/documents`, confirms removal from `cc.db`, and safely removes its orphaned `<book>.sdr` sidecar directory (including Scribe on-device PDF conversion caches) without following symlinks.
 
-Ordinary user-data folders support upload, replacement, empty-directory removal and file deletion. Existing notebook/page groups in **录音** accept WAV uploads. Native handwritten notebooks remain read-only for import/deletion.
+Ordinary user-data folders support upload, replacement, empty-directory removal and file deletion. Existing notebook/page groups in **录音** accept WAV uploads and deletion (both from the file browser and via the `×` delete button next to each `.wav` clip in the notebook viewer sidebar, pruning empty recording folders automatically). Native handwritten notebooks remain read-only for import/deletion.
 
 ## Driverless Printing (`Ctrl+P` / `Cmd+P`)
 

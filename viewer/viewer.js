@@ -41,12 +41,19 @@ export default async function(render, {getFilename, getDownloadUrl}) {
     .kindle-reader .sheet img{grid-area:1/1;width:100%;height:auto}
     .kindle-reader aside{border-inline-start:1px solid #aaa6}
     .kindle-reader aside a{display:block;margin:.45em 0;overflow-wrap:anywhere;text-decoration:underline}
+    .kindle-reader aside .clip-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:.35em 0}
+    .kindle-reader aside .clip-row a{margin:0;flex:1 1 auto;min-width:0}
+    .kindle-reader aside .clip-del{flex:0 0 auto;border:1px solid #bbb;background:transparent;color:#666;border-radius:4px;width:24px;height:24px;line-height:20px;padding:0;cursor:pointer;font-size:15px}
+    .kindle-reader aside .clip-del:hover:not(:disabled){border-color:#c62828;color:#c62828;background:#fdecea}
+    .kindle-reader aside .clip-del:disabled{opacity:.45;cursor:wait}
+    .kindle-reader aside .clip-err{color:#c62828;font-size:.85rem;margin:.35em 0}
     .kindle-reader aside h2{font-size:1.1rem;margin:1.2em 0 .6em}
     @media(max-width:650px){.kindle-reader{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
       .kindle-reader aside{grid-row:1;max-height:30vh;padding:8px 16px;border-bottom:1px solid #aaa6}
       .kindle-reader aside h2{margin:.4em 0}.kindle-reader main{grid-row:2}}
   `;
-  const main = node("main"), aside = node("aside"), groups = node("div");
+  const main = node("main"), aside = node("aside"), groups = node("div"), clipError = node("p");
+  clipError.className = "clip-err"; clipError.setAttribute("role", "alert");
   const status = node("p", "正在浏览器中解码笔记…");
   main.append(status);
   aside.setAttribute("aria-label", "笔记文件和录音");
@@ -54,7 +61,7 @@ export default async function(render, {getFilename, getDownloadUrl}) {
   pdfButton.type = "button"; pdfButton.disabled = true;
   const pdfStatus = node("small"); pdfStatus.setAttribute("role","status");
   aside.append(download("下载原始笔记 (.nbk)", fileURL, native ? native[1]+".nbk" : filename),
-    pdfButton, pdfStatus, node("h2", "本笔记录音"), groups);
+    pdfButton, pdfStatus, node("h2", "本笔记录音"), clipError, groups);
   layout.append(style, main, aside);
   render(layout);
 
@@ -95,7 +102,38 @@ export default async function(render, {getFilename, getDownloadUrl}) {
     } catch(e) { if(!abort.signal.aborted) pdfStatus.textContent=" 导出失败："+e.message; }
     finally { if(!abort.signal.aborted) pdfButton.disabled=false; }
   };
+  let currentClips = null;
+  async function deleteRecording(clip, btn) {
+    if (!confirm("确定删除录音「" + clip.name + "」吗？")) return;
+    btn.disabled = true;
+    clipError.textContent = "";
+    try {
+      const r = await fetch(api("rm", clip.path), {
+        method: "POST",
+        signal: abort.signal,
+        headers: {"X-Requested-With": "XmlHttpRequest"},
+      });
+      if (!r.ok) {
+        let detail = String(r.status);
+        try {
+          const j = await r.json();
+          if (j && j.message) detail = j.message;
+        } catch {}
+        throw Error("删除失败 (" + detail + ")");
+      }
+      if (Array.isArray(currentClips)) {
+        currentClips = currentClips.filter(c => c.path !== clip.path);
+        showRecordings(currentClips);
+      }
+    } catch (e) {
+      if (!abort.signal.aborted) {
+        clipError.textContent = e.message || "删除失败";
+        btn.disabled = false;
+      }
+    }
+  }
   function showRecordings(clips) {
+    currentClips = clips;
     groups.replaceChildren();
     if (!clips.length) {groups.append(node("p","暂无录音"));return}
     const numbers = new Map(pages.map((p,i)=>[p.id,i+1]));
@@ -103,10 +141,23 @@ export default async function(render, {getFilename, getDownloadUrl}) {
     groupNames.sort((a,b)=>(numbers.get(a)??Infinity)-(numbers.get(b)??Infinity)||a.localeCompare(b));
     for (const key of groupNames) {
       groups.append(node("h3",numbers.has(key)?"第 "+numbers.get(key)+" 页":key==="未关联页"?key:"页号待核对 · "+key));
-      for (const clip of clips.filter(c=>c.page===key)) groups.append(download(clip.name,api("cat",clip.path),clip.name));
+      for (const clip of clips.filter(c=>c.page===key)) {
+        const row = node("div");
+        row.className = "clip-row";
+        const del = node("button", "×");
+        del.type = "button";
+        del.className = "clip-del";
+        del.title = "删除录音";
+        del.setAttribute("aria-label", "删除录音 " + clip.name);
+        del.onclick = () => deleteRecording(clip, del);
+        row.append(download(clip.name, api("cat", clip.path), clip.name), del);
+        groups.append(row);
+      }
     }
   }
-  const refresh = () => recordings.then(showRecordings).catch(e=>{if(!abort.signal.aborted)groups.textContent=e.message});
+  const refresh = () => (currentClips !== null ? Promise.resolve(currentClips) : recordings)
+    .then(showRecordings)
+    .catch(e=>{if(!abort.signal.aborted)groups.textContent=e.message});
   refresh();
   const worker = new Worker(new URL("./worker.js",import.meta.url));
   onDestroy(()=>{abort.abort();worker.terminate();for(const u of urls)URL.revokeObjectURL(u)});
