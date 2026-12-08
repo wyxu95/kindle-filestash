@@ -46,13 +46,22 @@ func physicalAllowed(rel string) bool {
 	return true
 }
 
+// Kindle exposes notebook files through its shared mount even when newly
+// created backing directories are searchable only by root.
+func readLocation(rel string) (string, string) {
+	if rel == "edata/.notebooks" || strings.HasPrefix(rel, "edata/.notebooks/") {
+		return "/mnt/us", strings.TrimPrefix(rel, "edata/")
+	}
+	return userstore, rel
+}
+
 // Check each component on the same descriptor used for access. A symlink in
 // an otherwise visible directory must not lead into a private subtree.
 func openPhysical(rel string) (*os.File, error) {
 	if !physicalAllowed(rel) {
 		return nil, ErrPermissionDenied
 	}
-	return openUnder(userstore, rel)
+	return openUnder(readLocation(rel))
 }
 
 func openUnder(base, rel string) (*os.File, error) {

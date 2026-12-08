@@ -18,6 +18,7 @@ import (
 )
 
 const app = "/mnt/userstore/extensions/notebook-filestash"
+const notebooks = "/mnt/us/.notebooks"
 const recordings = "/mnt/base-us/documents/Recordings"
 
 type Book struct {
@@ -85,7 +86,6 @@ func catalog() (map[string]entry, error) {
 		if !idOK.MatchString(b.ID) || b.Name == "" || path.Base(b.Name) != b.Name {
 			continue
 		}
-		notebooks := "/mnt/base-us/.notebooks"
 		rel := b.ID + "/nbk"
 		if !fs.ValidPath(b.Name) || strings.Contains(b.Name, "/") {
 			continue
@@ -199,7 +199,7 @@ func (b backend) Cat(p string) (io.ReadCloser, error) {
 		switch f.root {
 		case recordings:
 			rel = path.Join("edata/documents/Recordings", f.rel)
-		case "/mnt/base-us/.notebooks":
+		case notebooks:
 			rel = path.Join("edata/.notebooks", f.rel)
 		default:
 			return nil, ErrNotFound
@@ -216,15 +216,16 @@ func (b backend) Cat(p string) (io.ReadCloser, error) {
 	}
 	if strings.HasPrefix(rel, "edata/.notebooks/") && path.Base(rel) == "nbk" {
 		defer r.Close()
+		base, name := readLocation(rel)
 		stable := func() bool {
-			ji, err := os.Lstat(path.Join(userstore, rel+"-journal"))
+			ji, err := os.Lstat(path.Join(base, name+"-journal"))
 			if err != nil && !os.IsNotExist(err) {
 				return false
 			}
 			if err == nil && ji.Size() > 0 {
 				return false
 			}
-			cur, err := os.Lstat(path.Join(userstore, rel))
+			cur, err := os.Lstat(path.Join(base, name))
 			return err == nil && os.SameFile(info, cur) && cur.ModTime() == info.ModTime() && cur.Size() == info.Size()
 		}
 		if info.Size() > 128<<20 || !stable() {

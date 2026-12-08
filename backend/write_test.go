@@ -106,3 +106,18 @@ func TestRemoveSidecarDir(t *testing.T) {
 		t.Fatal("symlink target was touched")
 	}
 }
+
+func TestNotebookReadLocation(t *testing.T) {
+	for _, tc := range []struct{ rel, base, name string }{
+		{"edata/.notebooks", "/mnt/us", ".notebooks"},
+		{"edata/.notebooks/new/nbk", "/mnt/us", ".notebooks/new/nbk"},
+		{"edata/.notebooks/new/nbk-journal", "/mnt/us", ".notebooks/new/nbk-journal"},
+		{"edata/.notebooks-other", userstore, "edata/.notebooks-other"},
+		{"edata/documents/book.azw3", userstore, "edata/documents/book.azw3"},
+	} {
+		base, name := readLocation(tc.rel)
+		if base != tc.base || name != tc.name {
+			t.Errorf("%s maps to %q / %q", tc.rel, base, name)
+		}
+	}
+}
