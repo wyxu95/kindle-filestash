@@ -8,7 +8,7 @@ The home directory browses `/mnt/userstore`. The **电子书** shortcut opens th
 
 In **电子书** or `edata/documents` (excluding `Recordings`):
 
-* **EPUB, DOCX, HTML/HTM, TXT, Markdown, RTF, PNG/JPEG/GIF**: converted in the browser via pure-Rust WebAssembly (`boko` + `doc2epub`) to a **PDOC-tagged KFX** book before upload — enabling covers, enhanced typesetting, and **Active Canvas** handwriting on Kindle Scribe 3. Legacy binary `.doc` files are rejected with a clear prompt to save as `.docx`.
+* **EPUB, DOCX, HTML/HTM, TXT, Markdown, RTF, PNG/JPEG/GIF**: converted in the browser via pure-Rust WebAssembly (`boko` + `doc2epub`) to an **EBOK-tagged KFX** book before upload. This keeps boko’s native book classification and supports enhanced typesetting. Legacy binary `.doc` files are rejected with a clear prompt to save as `.docx`.
 * **PDF**: uploaded byte-for-byte unchanged so Kindle Scribe 3's built-in on-device conversion (`ON_DEVICE_CONVERSION` / `YJOP`) handles direct handwriting and highlights while preserving the original layout.
 * **MOBI, AZW3, AZW, PRC**: format is preserved; the backend performs a lossless 4-byte in-place `EXTH 501` patch (`EBOK → PDOC`) on the staged file so library covers display properly and sideloads are not auto-deleted by Amazon.
 * **KFX**: uploaded byte-for-byte unchanged.

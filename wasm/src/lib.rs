@@ -62,7 +62,7 @@ pub extern "C" fn wasm_error_len() -> usize {
     LAST_ERROR.with(|e| e.borrow().len())
 }
 
-/// Convert EPUB / DOCX / HTML / TXT / MD / RTF / Image bytes to PDOC KFX.
+/// Convert EPUB / DOCX / HTML / TXT / MD / RTF / Image bytes to EBOK KFX.
 /// Returns 0 on success (read via wasm_result_ptr/len), 1 on error (read via wasm_error_ptr/len).
 #[unsafe(no_mangle)]
 pub extern "C" fn convert_to_kfx(
@@ -111,18 +111,27 @@ mod tests {
     use zip::ZipWriter;
 
     #[test]
-    fn txt_html_md_rtf_docx_to_pdoc_kfx() {
+    fn epub_to_kfx_keeps_book_content_type() {
+        let epub = doc2epub::txt_to_epub("第一章\n正文".as_bytes(), "样书").unwrap();
+        let kfx = book_kfx::convert_document_to_kfx(&epub, "样书.epub").unwrap();
+        // Ion key followed by the value field and a four-byte string.
+        let entry = b"cde_content_type\x02\xb3\x84EBOK";
+        assert!(kfx.windows(entry.len()).any(|w| w == entry));
+    }
+
+    #[test]
+    fn txt_html_md_rtf_docx_to_ebok_kfx() {
         // TXT (Chinese + chapters)
         let txt = "第一章 开始\n\n你好世界，这是中文测试段落。\n\n第二章 继续\n\n第二章内容。".as_bytes();
         let kfx = book_kfx::convert_document_to_kfx(txt, "小说.txt").unwrap();
         assert!(kfx.starts_with(b"CONT"));
-        assert!(kfx.windows(4).any(|w| w == b"PDOC"), "KFX must be tagged PDOC");
+        assert!(kfx.windows(4).any(|w| w == b"EBOK"), "KFX must be tagged EBOK");
 
         // HTML (GBK encoded)
         let (gbk_bytes, _, _) = encoding_rs::GB18030.encode("<html><head><title>测试网页</title></head><body><h1>标题</h1><p>正文内容<br>第二行</p></body></html>");
         let hkfx = book_kfx::convert_document_to_kfx(&gbk_bytes, "page.html").unwrap();
         assert!(hkfx.starts_with(b"CONT"));
-        assert!(hkfx.windows(4).any(|w| w == b"PDOC"));
+        assert!(hkfx.windows(4).any(|w| w == b"EBOK"));
 
         // Markdown
         let md = b"# Hello\n\nA **bold** and *italic* paragraph.\n\n- item 1\n- item 2\n";
@@ -155,7 +164,7 @@ mod tests {
         }
         let dkfx = book_kfx::convert_document_to_kfx(&docx_buf.into_inner(), "report.docx").unwrap();
         assert!(dkfx.starts_with(b"CONT"));
-        assert!(dkfx.windows(4).any(|w| w == b"PDOC"));
+        assert!(dkfx.windows(4).any(|w| w == b"EBOK"));
 
         // Legacy binary .doc should return a clear error
         let ole = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0];

@@ -15,7 +15,7 @@ fn split_stem_ext(filename: &str) -> (String, String) {
     }
 }
 
-/// Convert a supported ebook/document format into a PDOC-tagged Kindle KFX container.
+/// Convert a supported ebook/document format into an EBOK-tagged Kindle KFX container.
 pub fn convert_document_to_kfx(bytes: &[u8], filename: &str) -> Result<Vec<u8>, String> {
     if bytes.is_empty() {
         return Err("Input file is empty".to_string());

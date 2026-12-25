@@ -10,24 +10,6 @@ index 340ee81..8b4cc3f 100644
  
  [dev-dependencies]
  tempfile = "3.27.0"
-diff --git a/src/kfx/metadata.rs b/src/kfx/metadata.rs
-index bd56abe..045ce53 100644
---- a/src/kfx/metadata.rs
-+++ b/src/kfx/metadata.rs
-@@ -198,11 +198,11 @@ pub fn metadata_schema() -> Vec<MetadataRule> {
-             category: MetadataCategory::KindleTitle,
-             source: MetadataSource::Dynamic(MetadataField::ContentId),
-         },
--        // EBOK (not PDOC) so sideloads shelve as Books rather than Documents.
-+        // PDOC so modern MTP/Scribe Kindles display the embedded cover and keep sideloads.
-         MetadataRule {
-             key: "cde_content_type",
-             category: MetadataCategory::KindleTitle,
--            source: MetadataSource::Static("EBOK"),
-+            source: MetadataSource::Static("PDOC"),
-         },
-         // Extended metadata for better round-trip fidelity
-         MetadataRule {
 diff --git a/src/util.rs b/src/util.rs
 index 1d5e14f..864066f 100644
 --- a/src/util.rs
