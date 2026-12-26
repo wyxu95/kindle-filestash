@@ -111,6 +111,20 @@ mod tests {
     use zip::ZipWriter;
 
     #[test]
+    fn epub_gif_is_embedded_as_jpeg() {
+        use base64::Engine;
+        let gif = base64::engine::general_purpose::STANDARD
+            .decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+            .unwrap();
+        let epub = doc2epub::image_to_epub(&gif, "gif", "Figure").unwrap();
+        let kfx = book_kfx::convert_document_to_kfx(&epub, "figure.epub").unwrap();
+        assert!(kfx.windows(3).any(|w| w == b"\xff\xd8\xff"));
+        assert!(kfx.windows(10).any(|w| w == b"image/jpeg"));
+        assert!(!kfx.windows(6).any(|w| w == b"GIF89a"));
+        assert!(!kfx.windows(9).any(|w| w == b"image/gif"));
+    }
+
+    #[test]
     fn epub_to_kfx_keeps_book_content_type() {
         let epub = doc2epub::txt_to_epub("第一章\n正文".as_bytes(), "样书").unwrap();
         let kfx = book_kfx::convert_document_to_kfx(&epub, "样书.epub").unwrap();

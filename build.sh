@@ -15,7 +15,7 @@ fetch https://github.com/seapy/kindle-cli kindle-cli-src 4972fce902ca6795e08f8f8
 fetch https://github.com/zacharydenton/boko boko 9ac23f67a51e6911125a78fc0f876c8367388f3d
 
 # Apply the host-import patch to pinned boko and build the pure-Rust WASM module.
-git -C boko restore -- Cargo.toml src/kfx/metadata.rs src/util.rs
+git -C boko restore -- Cargo.toml src/kfx/metadata.rs src/util.rs src/export/kfx/mod.rs src/export/kfx/resources.rs
 git -C boko apply "$repo/patches/boko-wasm.patch"
 cargo build --manifest-path "$repo/wasm/Cargo.toml" --target wasm32-unknown-unknown --release
 cp "$repo/wasm/target/wasm32-unknown-unknown/release/kindle_wasm.wasm" "$repo/build/kindle_wasm.wasm"

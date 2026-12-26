@@ -1,15 +1,83 @@
 diff --git a/Cargo.toml b/Cargo.toml
-index 340ee81..8b4cc3f 100644
+index 340ee81..e81685f 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
+@@ -59,7 +59,7 @@ skrifa = { version = "0.49.0", default-features = false, features = ["std"] }
+
+ # Raster decode + JPEG encode for the image-shrinking optimize pass.
+ # Optional: pulled in by the `optimize-images` feature, excluded from wasm.
+-image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"], optional = true }
++image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif"], optional = true }
+
+ html5ever = "0.40.1"
+ cssparser = "0.38.0"
 @@ -94,7 +94,6 @@ rayon = { version = "1.12.0", optional = true }
  # WASM: use pure-Rust backend
  [target.'cfg(target_arch = "wasm32")'.dependencies]
  flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
 -js-sys = "0.3.107"
- 
+
  [dev-dependencies]
  tempfile = "3.27.0"
+diff --git a/src/export/kfx/mod.rs b/src/export/kfx/mod.rs
+index 1c33ad6..fa1e5da 100644
+--- a/src/export/kfx/mod.rs
++++ b/src/export/kfx/mod.rs
+@@ -169,7 +169,7 @@ fn build_kfx_container(book: &Book) -> crate::Result<Vec<u8>> {
+     );
+
+     // 2j. Resource fragments (images, fonts, etc.)
+-    append_resource_fragments(book, &mut fragments, &mut ctx);
++    append_resource_fragments(book, &mut fragments, &mut ctx)?;
+
+     // 2j-2. Font entity fragments ($262)
+     // These link font_family names to resource locations (from @font-face rules)
+@@ -576,7 +576,7 @@ fn append_resource_fragments(
+     book: &Book,
+     fragments: &mut Vec<KfxFragment>,
+     ctx: &mut ExportContext,
+-) {
++) -> crate::Result<()> {
+     // Images actually referenced from emitted Ion (storyline image elements,
+     // cover section templates). Registry membership is not enough: srcs are
+     // registered during tokenization even when the element never reaches the
+@@ -606,6 +606,15 @@ fn append_resource_fragments(
+             if !referenced {
+                 continue;
+             }
++            // Scribe reflowable books need a decodable image to finish page setup.
++            #[cfg(feature = "optimize-images")]
++            let data = if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
++                crate::util::reencode_image_as_jpeg(&data, 95, None).ok_or_else(|| {
++                    io::Error::new(io::ErrorKind::InvalidData, format!("Invalid GIF: {asset_path}"))
++                })?
++            } else {
++                data
++            };
+             record_media_features(&data, ctx);
+             // external_resource ($164) - metadata about the resource
+             fragments.push(build_external_resource_fragment(asset_path, &data, ctx));
+@@ -613,6 +622,7 @@ fn append_resource_fragments(
+             fragments.push(build_resource_fragment(asset_path, data, ctx));
+         }
+     }
++    Ok(())
+ }
+
+ /// Symbols referenced from already-built fragments, by kind.
+diff --git a/src/export/kfx/resources.rs b/src/export/kfx/resources.rs
+index 61e0bc8..d327e40 100644
+--- a/src/export/kfx/resources.rs
++++ b/src/export/kfx/resources.rs
+@@ -22,6 +22,8 @@ pub(super) fn build_external_resource_fragment(
+     let location = format!("resource/{}", resource_name);
+     fields.push((KfxSymbol::Location as u64, IonValue::String(location)));
+
++    // Keep the original path for references, and use the encoded bytes for JPEG metadata.
++    let href = if data.starts_with(b"\xff\xd8\xff") { "" } else { href };
+     // format - file type symbol
+     let format_symbol = detect_format_symbol(href, data);
+     fields.push((KfxSymbol::Format as u64, IonValue::Symbol(format_symbol)));
 diff --git a/src/util.rs b/src/util.rs
 index 1d5e14f..864066f 100644
 --- a/src/util.rs
@@ -17,7 +85,7 @@ index 1d5e14f..864066f 100644
 @@ -59,16 +59,22 @@ pub fn time_seed_nanos() -> u64 {
          .unwrap_or(12345)
  }
- 
+
 +#[cfg(target_arch = "wasm32")]
 +#[link(wasm_import_module = "env")]
 +unsafe extern "C" {
@@ -31,7 +99,7 @@ index 1d5e14f..864066f 100644
 +    // Host-provided Date.now() in milliseconds.
 +    (unsafe { js_now_ms() } * 1_000_000.0) as u64
  }
- 
+
  /// Get current time as seconds since Unix epoch.
  ///
  /// On native platforms, uses `SystemTime::now()`.
@@ -41,7 +109,7 @@ index 1d5e14f..864066f 100644
  pub fn time_now_secs() -> u32 {
      use std::time::{SystemTime, UNIX_EPOCH};
 @@ -80,8 +86,8 @@ pub fn time_now_secs() -> u32 {
- 
+
  #[cfg(target_arch = "wasm32")]
  pub fn time_now_secs() -> u32 {
 -    // js_sys::Date::now() returns milliseconds as f64
@@ -49,5 +117,5 @@ index 1d5e14f..864066f 100644
 +    // Host-provided Date.now() in milliseconds.
 +    (unsafe { js_now_ms() } / 1000.0) as u32
  }
- 
+
  /// Decode bytes to a string, handling various encodings.
